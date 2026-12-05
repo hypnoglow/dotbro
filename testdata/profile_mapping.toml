@@ -4,3 +4,5 @@ dotfiles = "/dotfiles/root"
 [mapping]
 "src/single" = "dst/single"
 "src/multi" = ["dst/one", "dst/two"]
+"src/table" = { path = "/abs/sudo", sudo = true }
+"src/mixed" = ["dst/plain", { path = "/abs/mixed", sudo = true }]

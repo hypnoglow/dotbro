@@ -139,6 +139,38 @@ A single source file can also be linked to multiple destinations by providing an
 "editorconfig" = [".editorconfig", "projects/.editorconfig"]
 ```
 
+A destination may be an absolute path. It is used as is instead of being
+resolved against `destination`:
+```
+"ssh/config" = "/Users/me/.ssh/config"
+```
+
+If a destination is owned by root, write it as a table and set `sudo = true`.
+dotbro checks the existing file without privileges and runs `sudo` only when
+something has to change (create the directory, create or replace the symlink,
+back up a regular file). A correct symlink is accepted without asking for a
+password. For example, on the first run the stock `/etc/hosts` is moved to
+`backup` and replaced with a symlink; later runs find the symlink and need no
+`sudo`:
+```
+"hosts/hosts" = { path = "/etc/hosts", sudo = true }
+```
+
+Tables and strings can be mixed in an array. Directories created with `sudo`
+get mode `0755`; commands run as root are called by absolute path
+(`/bin/mkdir`, `/bin/ln`, `/bin/mv`, `/bin/rm`).
+
+A regular file at an absolute destination is backed up under `backup` with the
+full path mirrored, e.g. `$HOME/.dotfiles~/etc/hosts`; if it was moved with
+`sudo`, the backup copy stays owned by root.
+
+Checks run without `sudo`, so the parent directory of a `sudo` destination
+must be readable by you (as `/etc` is).
+
+Dead symlink cleanup (see [Automatic Cleanup](#automatic-cleanup)) only looks
+at the top level of `destination`, so it never touches directories of absolute
+destinations.
+
 Also, mapping is optional. If you do not specify any mapping, `dotbro` will symlink all files from your dotfiles directory to your destination directory respectively. If you do want this approach, but want some files to be excluded, see [Files](#files) section.
 
 #### Files

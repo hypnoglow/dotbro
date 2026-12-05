@@ -58,6 +58,9 @@ backup = "$HOME/.dotfiles~"
 # Same source linked to several destinations:
 "editorconfig" = [".editorconfig", "projects/.editorconfig"]
 
+# Absolute destination owned by root: sudo is used only when something changes.
+"hosts/hosts" = { path = "/etc/hosts", sudo = true }
+
 "i3" = ".i3"
 ".keynavrc" = ".keynavrc"
 ".screenrc" = ".screenrc"

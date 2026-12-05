@@ -12,6 +12,7 @@
         "zsh/zshrc.d": ".zshrc.d",
         "zsh/zlogin": ".zlogin",
         "vim/vimrc": ".vimrc",
-        "editorconfig": [".editorconfig", "projects/.editorconfig"]
+        "editorconfig": [".editorconfig", "projects/.editorconfig"],
+        "hosts/hosts": {"path": "/etc/hosts", "sudo": true}
     }
 }

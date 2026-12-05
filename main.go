@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path"
@@ -136,6 +138,8 @@ func (app *App) installAction(ctx context.Context) error {
 	}
 
 	mapping := app.getMapping(ctx, srcDirAbs)
+	// Checks only read the file system, so the plain linker is enough even
+	// for sudo destinations.
 	linker := NewLinker(osfs, app.logger)
 
 	app.logger.InfoContext(ctx, "--> Installing dotfiles...", slog.String("profile", app.profile.Filepath()))
@@ -143,9 +147,9 @@ func (app *App) installAction(ctx context.Context) error {
 	// filter mapping:
 	// - non-existent files
 	// - already installed files
-	filterMapping(mapping, func(src, dst string) bool {
+	filterMapping(mapping, func(src string, dst Destination) bool {
 		srcAbs := path.Join(srcDirAbs, src)
-		destAbs := path.Join(app.profile.DestinationDir(), dst)
+		destAbs := app.profile.DestinationPath(dst.Path)
 		if _, err := osfs.Stat(srcAbs); err != nil {
 			if osfs.IsNotExist(err) {
 				app.logger.WarnContext(ctx, "Source file does not exist", slog.String("path", srcAbs))
@@ -172,7 +176,7 @@ func (app *App) installAction(ctx context.Context) error {
 		slog.String("dst", app.profile.DestinationDir()))
 	for src, dsts := range mapping {
 		for _, dst := range dsts {
-			app.installDotfile(ctx, src, dst, linker, srcDirAbs)
+			app.installDotfile(ctx, src, dst, srcDirAbs)
 		}
 	}
 
@@ -252,7 +256,7 @@ func (app *App) getMapping(ctx context.Context, srcDirAbs string) map[string]Des
 
 		mapping := make(map[string]Destinations, len(files))
 		for _, fileInfo := range files {
-			mapping[fileInfo.Name()] = Destinations{fileInfo.Name()}
+			mapping[fileInfo.Name()] = Destinations{{Path: fileInfo.Name()}}
 		}
 
 		// filter excludes
@@ -271,36 +275,31 @@ func (app *App) getMapping(ctx context.Context, srcDirAbs string) map[string]Des
 	return app.profile.Data().Mapping
 }
 
-func (app *App) installDotfile(ctx context.Context, src, dest string, linker Linker, srcDirAbs string) {
+func (app *App) installDotfile(ctx context.Context, src string, dst Destination, srcDirAbs string) {
 	srcAbs := path.Join(srcDirAbs, src)
-	destAbs := path.Join(app.profile.DestinationDir(), dest)
+	destAbs := app.profile.DestinationPath(dst.Path)
+	backupAbs := app.profile.BackupPath(dst.Path)
 
-	needBackup, err := linker.NeedBackup(destAbs)
-	if err != nil {
-		app.logger.ErrorContext(ctx, "Error processing destination file", slog.String("path", destAbs), slog.Any("error", err))
-		app.exit(1)
+	linker := NewLinker(osfs, app.logger)
+	if dst.Sudo {
+		linker = NewSudoLinker(NewSudoFS(ctx, osfs, RunWithSudo, app.logger), osfs, app.logger)
 	}
 
-	if needBackup {
-		oldpath := destAbs
-		newpath := app.profile.BackupDir() + "/" + dest
-		err = linker.Move(ctx, oldpath, newpath)
-		if err != nil {
-			app.logger.ErrorContext(ctx, "Error on file backup", slog.String("path", oldpath), slog.Any("error", err))
-			app.exit(1)
+	if err := linker.Install(ctx, srcAbs, destAbs, backupAbs); err != nil {
+		app.logger.ErrorContext(ctx, "Error installing symlink",
+			slog.String("src", srcAbs),
+			slog.String("dst", destAbs),
+			slog.Any("error", err))
+		if !dst.Sudo && errors.Is(err, fs.ErrPermission) {
+			app.logger.InfoContext(ctx, "If this destination needs root, set 'sudo = true' for it in [mapping], e.g. \"src\" = { path = \"/abs/path\", sudo = true }.", slog.String("tip", "TIP"))
 		}
-	}
-
-	err = linker.SetSymlink(srcAbs, destAbs)
-	if err != nil {
-		app.logger.ErrorContext(ctx, "Error creating symlink", slog.String("src", srcAbs), slog.String("dst", destAbs), slog.Any("error", err))
 		app.exit(1)
 	}
 
 	app.logger.InfoContext(ctx, "set symlink",
 		slog.String("status", "+"),
 		slog.String("src", src),
-		slog.String("dst", dest))
+		slog.String("dst", dst.Path))
 }
 
 // exit actually calls os.Exit after logger logs exit message.
@@ -309,7 +308,7 @@ func (app *App) exit(exitCode int) {
 	os.Exit(exitCode)
 }
 
-func filterMapping(mapping map[string]Destinations, callback func(src, dst string) bool) {
+func filterMapping(mapping map[string]Destinations, callback func(src string, dst Destination) bool) {
 	for src, dsts := range mapping {
 		kept := dsts[:0]
 		for _, dst := range dsts {

@@ -9,14 +9,30 @@ import (
 )
 
 type Linker struct {
-	os     OS
+	os OS
+
+	// backupOS creates backup directories. It is the plain OS even when os
+	// escalates privileges, so the user's backup directory stays theirs.
+	backupOS OS
+
 	logger *slog.Logger
 }
 
 func NewLinker(os OS, logger *slog.Logger) Linker {
 	return Linker{
-		os:     os,
-		logger: logger,
+		os:       os,
+		backupOS: os,
+		logger:   logger,
+	}
+}
+
+// NewSudoLinker returns a Linker that makes changes through sudoOS and
+// creates backup directories through base.
+func NewSudoLinker(sudoOS, base OS, logger *slog.Logger) Linker {
+	return Linker{
+		os:       sudoOS,
+		backupOS: base,
+		logger:   logger,
 	}
 }
 
@@ -31,7 +47,7 @@ func (l *Linker) Move(ctx context.Context, oldpath, newpath string) error {
 		return err
 	}
 
-	err = l.os.MkdirAll(path.Dir(newpath), 0700)
+	err = l.backupOS.MkdirAll(path.Dir(newpath), 0700)
 	if err != nil {
 		return err
 	}
@@ -55,6 +71,7 @@ func (l *Linker) SetSymlink(srcAbs string, destAbs string) error {
 }
 
 // NeedSymlink reports whether source file needs to be symlinked to destination path.
+// It only reads the file system; [Linker.Install] makes the changes.
 func (l *Linker) NeedSymlink(ctx context.Context, src, dest string) (bool, error) {
 	fi, err := l.os.Lstat(dest)
 	if l.os.IsNotExist(err) {
@@ -81,15 +98,32 @@ func (l *Linker) NeedSymlink(ctx context.Context, src, dest string) (bool, error
 	}
 
 	// here dest is a wrong symlink
-
-	if err = l.os.Remove(dest); err != nil {
-		return false, err
-	}
-	l.logger.InfoContext(ctx, "delete wrong symlink",
-		slog.String("status", "✓"),
-		slog.String("path", dest))
-
 	return true, nil
+}
+
+// Install makes dest a symlink to src. A regular file or directory at dest is
+// moved to backup first, a wrong symlink at dest is removed. A correct
+// symlink is left alone, so listing a destination twice changes nothing.
+func (l *Linker) Install(ctx context.Context, src, dest, backup string) error {
+	need, err := l.NeedSymlink(ctx, src, dest)
+	if err != nil || !need {
+		return err
+	}
+
+	needBackup, err := l.NeedBackup(dest)
+	if err != nil {
+		return err
+	}
+
+	if needBackup {
+		if err = l.Move(ctx, dest, backup); err != nil {
+			return err
+		}
+	} else if err = l.removeSymlink(ctx, dest); err != nil {
+		return err
+	}
+
+	return l.SetSymlink(src, dest)
 }
 
 // NeedBackup reports whether destination path needs to be backed up.
@@ -107,4 +141,26 @@ func (l *Linker) NeedBackup(dest string) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// removeSymlink removes dest if it is a symlink.
+func (l *Linker) removeSymlink(ctx context.Context, dest string) error {
+	fi, err := l.os.Lstat(dest)
+	if l.os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != os.ModeSymlink {
+		return nil
+	}
+
+	if err = l.os.Remove(dest); err != nil {
+		return err
+	}
+	l.logger.InfoContext(ctx, "delete wrong symlink",
+		slog.String("status", "✓"),
+		slog.String("path", dest))
+	return nil
 }
