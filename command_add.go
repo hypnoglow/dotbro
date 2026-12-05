@@ -261,7 +261,7 @@ func isInteractiveTerminal(file *os.File) bool {
 }
 
 func validateTOMLProfileForAdd(profilePath string) error {
-	if filepath.Ext(profilePath) != ".toml" {
+	if filepath.Ext(profilePath) != profileExtTOML {
 		return fmt.Errorf("dotbro add can edit only TOML profiles automatically: %s", profilePath)
 	}
 	content, err := os.ReadFile(profilePath)
@@ -311,7 +311,11 @@ func inferFromCurrentProfileMapping(mapping map[string]Destinations, destRel str
 	bestLen := -1
 	for src, dsts := range mapping {
 		for _, dst := range dsts {
-			destPrefix := pathDirSlash(dst)
+			if filepath.IsAbs(dst.Path) {
+				// Absolute destinations live outside directories.destination.
+				continue
+			}
+			destPrefix := pathDirSlash(dst.Path)
 			if destPrefix == "." || destPrefix == "" {
 				continue
 			}

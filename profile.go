@@ -1,13 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
+)
+
+// Profile file extensions.
+const (
+	profileExtTOML = ".toml"
+	profileExtJSON = ".json"
 )
 
 // Profile represents a loaded profile with its file path and data.
@@ -32,47 +40,133 @@ type ProfileData struct {
 	Files Files `toml:"files" json:"files"`
 }
 
-// Destinations is a list of destination paths for a single source file in
-// [ProfileData.Mapping]. Both a plain string and an array of strings are
-// accepted in TOML and JSON.
-type Destinations []string
+// Destination is a single destination of a source file in
+// [ProfileData.Mapping].
+type Destination struct {
+	// Path is where the symlink is created. A relative path is resolved
+	// against [Directories.Destination]; an absolute path is used as is.
+	Path string `json:"path"`
+
+	// Sudo makes dotbro run the commands that change this destination
+	// (mkdir, ln, rm, mv) through sudo. Checks never need sudo, so a correct
+	// symlink is accepted without asking for a password.
+	Sudo bool `json:"sudo,omitempty"`
+}
+
+// Destinations is a list of destinations for a single source file in
+// [ProfileData.Mapping]. In TOML and JSON it may be written as a string,
+// a table/object with "path" and "sudo" keys, or an array of those.
+type Destinations []Destination
 
 // UnmarshalTOML implements TOML decoding for Destinations.
 func (d *Destinations) UnmarshalTOML(v any) error {
 	switch val := v.(type) {
-	case string:
-		*d = Destinations{val}
-		return nil
 	case []any:
+		if len(val) == 0 {
+			return errors.New("mapping destination: empty array")
+		}
 		dst := make(Destinations, 0, len(val))
 		for _, item := range val {
-			s, ok := item.(string)
-			if !ok {
-				return fmt.Errorf("mapping destination: expected string, got %T", item)
+			one, err := destinationFromTOML(item)
+			if err != nil {
+				return err
 			}
-			dst = append(dst, s)
+			dst = append(dst, one)
 		}
 		*d = dst
 		return nil
 	default:
-		return fmt.Errorf("mapping destination: expected string or array of strings, got %T", v)
+		one, err := destinationFromTOML(v)
+		if err != nil {
+			return err
+		}
+		*d = Destinations{one}
+		return nil
+	}
+}
+
+func destinationFromTOML(v any) (Destination, error) {
+	switch val := v.(type) {
+	case string:
+		if val == "" {
+			return Destination{}, errors.New("mapping destination: path must not be empty")
+		}
+		return Destination{Path: val}, nil
+	case map[string]any:
+		var dst Destination
+		for key, item := range val {
+			switch key {
+			case "path":
+				s, ok := item.(string)
+				if !ok {
+					return Destination{}, fmt.Errorf("mapping destination: 'path' must be a string, got %T", item)
+				}
+				dst.Path = s
+			case "sudo":
+				b, ok := item.(bool)
+				if !ok {
+					return Destination{}, fmt.Errorf("mapping destination: 'sudo' must be a boolean, got %T", item)
+				}
+				dst.Sudo = b
+			default:
+				return Destination{}, fmt.Errorf("mapping destination: unknown key %q", key)
+			}
+		}
+		if dst.Path == "" {
+			return Destination{}, errors.New("mapping destination: 'path' is required")
+		}
+		return dst, nil
+	default:
+		return Destination{}, fmt.Errorf("mapping destination: expected string, table or array, got %T", v)
 	}
 }
 
 // UnmarshalJSON implements JSON decoding for Destinations.
 func (d *Destinations) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err == nil {
-		*d = Destinations{s}
+	var arr []json.RawMessage
+	if err := json.Unmarshal(data, &arr); err == nil {
+		if len(arr) == 0 {
+			return errors.New("mapping destination: empty array or null")
+		}
+		dst := make(Destinations, 0, len(arr))
+		for _, item := range arr {
+			one, err := destinationFromJSON(item)
+			if err != nil {
+				return err
+			}
+			dst = append(dst, one)
+		}
+		*d = dst
 		return nil
 	}
 
-	var arr []string
-	if err := json.Unmarshal(data, &arr); err != nil {
-		return fmt.Errorf("mapping destination: expected string or array of strings: %w", err)
+	one, err := destinationFromJSON(data)
+	if err != nil {
+		return err
 	}
-	*d = arr
+	*d = Destinations{one}
 	return nil
+}
+
+func destinationFromJSON(data []byte) (Destination, error) {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		if s == "" {
+			return Destination{}, errors.New("mapping destination: path must not be empty")
+		}
+		return Destination{Path: s}, nil
+	}
+
+	var dst Destination
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&dst); err != nil {
+		return Destination{}, fmt.Errorf("mapping destination: expected string, object or array: %w", err)
+	}
+	if dst.Path == "" {
+		return Destination{}, errors.New("mapping destination: 'path' is required")
+	}
+	return dst, nil
 }
 
 // Directories represents [directories] section of a profile.
@@ -103,9 +197,9 @@ func NewProfile(filename string) (*Profile, error) {
 	var err error
 
 	switch filepath.Ext(filename) {
-	case ".toml":
+	case profileExtTOML:
 		data, err = profileDataFromTOML(filename)
-	case ".json":
+	case profileExtJSON:
 		data, err = profileDataFromJSON(filename)
 	default:
 		err = fmt.Errorf("unknown profile file extension %s: supported extensions are .toml and .json", filename)
@@ -156,6 +250,23 @@ func (p Profile) DestinationDir() string {
 // BackupDir returns the backup directory path.
 func (p Profile) BackupDir() string {
 	return p.data.Directories.Backup
+}
+
+// DestinationPath returns the absolute path of a mapping destination: an
+// absolute dst is returned as is, a relative one is resolved against
+// [Profile.DestinationDir].
+func (p Profile) DestinationPath(dst string) string {
+	if path.IsAbs(dst) {
+		return path.Clean(dst)
+	}
+	return path.Join(p.DestinationDir(), dst)
+}
+
+// BackupPath returns where the original file at a mapping destination is
+// moved before the symlink is installed. Absolute destinations are mirrored
+// under [Profile.BackupDir].
+func (p Profile) BackupPath(dst string) string {
+	return path.Join(p.BackupDir(), dst)
 }
 
 func profileDataFromTOML(filename string) (ProfileData, error) {

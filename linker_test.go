@@ -171,27 +171,13 @@ func TestLinker_NeedSymlink(t *testing.T) {
 			expectedError:  nil,
 		},
 		{
-			// dest is wrong symlink but failed to remove it
+			// dest is wrong symlink: the check does not remove it
 			os: &FakeOS{
 				LstatFileInfo: &FakeFileInfo{
 					ModeValue: os.ModeSymlink,
 				},
 				ReadlinkResult: "/some/incorrect/path",
-				RemoveError:    errors.New("Cannot remove"),
-			},
-			src:            "/src/path",
-			dest:           "/dest/path",
-			expectedResult: false,
-			expectedError:  errors.New("Cannot remove"),
-		},
-		{
-			// dest is wrong symlink and it removes successfully
-			os: &FakeOS{
-				LstatFileInfo: &FakeFileInfo{
-					ModeValue: os.ModeSymlink,
-				},
-				ReadlinkResult: "/some/incorrect/path",
-				RemoveError:    nil,
+				RemoveError:    errors.New("Remove must not be called"),
 			},
 			src:            "/src/path",
 			dest:           "/dest/path",

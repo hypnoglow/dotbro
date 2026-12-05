@@ -13,10 +13,10 @@ import (
 
 func TestInferAddRepositoryPath_MappingFirstLongestPrefix(t *testing.T) {
 	profile := &Profile{data: ProfileData{Mapping: map[string]Destinations{
-		"pi/settings.json":           {".pi/agent/settings.json"},
-		"pi/deep/existing.json":      {".pi/agent/deep/existing.json"},
-		"other/shall-not-match.json": {".other/shall-not-match.json"},
-		"pi/deep-even/no-match.json": {".pi/agent/deep-even/no-match.json"},
+		"pi/settings.json":           {{Path: ".pi/agent/settings.json"}},
+		"pi/deep/existing.json":      {{Path: ".pi/agent/deep/existing.json"}},
+		"other/shall-not-match.json": {{Path: ".other/shall-not-match.json"}},
+		"pi/deep-even/no-match.json": {{Path: ".pi/agent/deep-even/no-match.json"}},
 	}}}
 
 	inf, err := inferAddRepositoryPath(profile, ".pi/agent/deep/new.json")
@@ -92,7 +92,7 @@ func TestProfileAwareAppDetection(t *testing.T) {
 
 	t.Run("current mapping", func(t *testing.T) {
 		profile := &Profile{data: ProfileData{Mapping: map[string]Destinations{
-			"claude/@profiles/acrux/settings.json": {".claude/settings.json"},
+			"claude/@profiles/acrux/settings.json": {{Path: ".claude/settings.json"}},
 		}}}
 
 		assert.True(t, isProfileAwareApp(profile, "claude"))
