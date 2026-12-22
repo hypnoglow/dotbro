@@ -117,10 +117,10 @@ func (app *App) cleanAction(ctx context.Context) error {
 // where the mapping of the current profile puts links.
 func (app *App) cleanDeadSymlinks(ctx context.Context) error {
 	cleaner := NewCleaner(osfs, app.logger)
-	if err := cleaner.CleanDeadSymlinks(ctx, app.profile.DestinationDir()); err != nil {
+	err := cleaner.CleanDeadSymlinks(ctx, app.profile.DestinationDir(), app.profile.MappedDirs(), app.profile.DotfilesDir())
+	if err != nil {
 		return fmt.Errorf("Error cleaning dead symlinks: %s", err)
 	}
-	cleaner.CleanMappedDirs(ctx, app.profile.MappedDirs(), app.profile.DotfilesDir())
 
 	return nil
 }

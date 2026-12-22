@@ -64,33 +64,6 @@ func (f *FakeOS) Remove(name string) error {
 	return f.RemoveError
 }
 
-// FakeFile is kinda a os.File mock.
-type FakeFile struct {
-	CloseError    error
-	StatResult    os.FileInfo
-	StatError     error
-	ReaddirResult []os.FileInfo
-	ReaddirError  error
-	ReadResult    int
-	ReadError     error
-}
-
-func (f *FakeFile) Close() error {
-	return f.CloseError
-}
-
-func (f *FakeFile) Stat() (os.FileInfo, error) {
-	return f.StatResult, f.StatError
-}
-
-func (f *FakeFile) Readdir(n int) ([]os.FileInfo, error) {
-	return f.ReaddirResult, f.ReaddirError
-}
-
-func (f *FakeFile) Read(p []byte) (n int, err error) {
-	return f.ReadResult, f.ReadError
-}
-
 // FakeFileInfo is a os.FileInfo mock.
 type FakeFileInfo struct {
 	NameValue  string

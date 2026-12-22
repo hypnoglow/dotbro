@@ -58,26 +58,28 @@ Dotbro remembers path to this file and use it in further runs.
 
 ### Automatic Cleanup
 
-Dotbro cleans broken symlinks on every install and on `dotbro clean`. It looks in
-two places and never walks subdirectories:
+Dotbro cleans broken symlinks on every install and on `dotbro clean`. It looks at
+the top level of these directories and never walks subdirectories:
 
-- Your destination path (`$HOME` by default). Every broken symlink at its top
-  level is removed.
+- Your destination path (`$HOME` by default).
 - The parent directory of every destination in `[mapping]`. For example, the
   mapping `"skills/foo" = ".claude/skills/foo"` makes dotbro clean
-  `~/.claude/skills`. Other tools may keep links there too, so a symlink is
-  removed only if it is broken **and** points into the `dotfiles` directory of
-  the profile.
+  `~/.claude/skills`.
+
+Other tools may keep links there too, so a symlink is removed only if it is
+broken **and** points into the `dotfiles` directory of the profile. If you move
+your dotfiles to another path, broken links to the old path stay, except those
+in `[mapping]`: install replaces them.
 
 So when you delete a file from your dotfiles together with its mapping entry,
 its old link goes away as long as another mapping entry still uses the same
 directory.
 
-In mapped directories dotbro never runs `sudo` for the cleanup: a directory that
-has a destination with `sudo = true` is skipped. Directories that do not exist or
-that are inside `dotfiles` are skipped too. If a directory or link cannot be
-cleaned, or the `dotfiles` directory is not available, dotbro prints a warning
-and goes on.
+Dotbro never runs `sudo` for the cleanup: a mapped directory that has a
+destination with `sudo = true` is skipped. Mapped directories that do not exist
+and any directory inside `dotfiles` are skipped too. If a mapped directory or a
+link in it cannot be cleaned, dotbro prints a warning and goes on. If the
+`dotfiles` directory is not available, nothing is cleaned.
 
 ### `add` command
 

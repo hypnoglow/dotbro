@@ -18,6 +18,9 @@ Also, this CHANGELOG adheres to the idea of [Keep a CHANGELOG](http://keepachang
   resolved to `directories.destination` itself. An empty array is an error too.
 - A destination starting with `/` is now absolute. Before, `"/.vimrc"` meant
   `$HOME/.vimrc`.
+- Automatic cleanup of `directories.destination` removes a dead symlink only if
+  it points into the profile's `dotfiles` directory. Before, it removed every
+  dead symlink there, including links of other tools.
 
 ## 0.2.0 - 2016-09-23
 ### Added

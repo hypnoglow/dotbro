@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,111 +20,48 @@ func NewCleaner(os OS, logger *slog.Logger) Cleaner {
 	}
 }
 
-func (c *Cleaner) CleanDeadSymlinks(ctx context.Context, dirPath string) error {
-	dir, err := c.os.Open(dirPath)
-	if err != nil {
-		return err
-	}
-
-	defer func() {
-		dirCloseErr := dir.Close()
-		if err == nil {
-			err = dirCloseErr
-		}
-	}()
-
-	dirInfo, err := dir.Stat()
-	if err != nil {
-		return err
-	}
-
-	if !dirInfo.IsDir() {
-		return fmt.Errorf("Specified dirPath %s is not a directory", dirPath)
-	}
-
-	files, err := dir.Readdir(0)
-	if err != nil {
-		return err
-	}
-
-	return c.cleanFiles(ctx, dirPath, files)
-}
-
-// CleanMappedDirs removes dead symlinks left in dirs by the profile whose
-// dotfiles live in dotfilesDir. Links of other tools share these directories,
-// so a link is removed only if it is dead and its target is inside dotfilesDir.
+// CleanDeadSymlinks removes dead symlinks left by the profile whose dotfiles
+// live in dotfilesDir. It looks at the top level of destinationDir and of each
+// of mappedDirs. Links of other tools share these directories, so a link is
+// removed only if it is dead and its target is inside dotfilesDir.
 //
-// The cleanup is optional housekeeping: a problem with one directory or link
-// is logged and the rest is still processed.
-func (c *Cleaner) CleanMappedDirs(ctx context.Context, dirs []string, dotfilesDir string) {
-	if len(dirs) == 0 {
-		return
-	}
-
+// A problem with destinationDir is returned as an error. The mapped directories
+// are optional: a missing one is skipped, any other problem is logged and the
+// rest is still processed.
+func (c *Cleaner) CleanDeadSymlinks(ctx context.Context, destinationDir string, mappedDirs []string, dotfilesDir string) error {
 	// If the dotfiles directory is not there (renamed, volume not mounted),
 	// every link into it looks dead.
 	dotfilesReal, err := filepath.EvalSymlinks(dotfilesDir)
 	if err != nil {
-		c.logger.WarnContext(ctx, "Skip cleaning mapped directories: dotfiles directory is not available",
+		c.logger.WarnContext(ctx, "Skip cleaning dead symlinks: dotfiles directory is not available",
 			slog.String("path", dotfilesDir), slog.Any("error", err))
-		return
+		return nil
 	}
 	roots := []string{dotfilesDir, dotfilesReal}
 
-	for _, dir := range dirs {
-		if err := c.cleanMappedDir(ctx, dir, roots); err != nil {
+	if err := c.cleanDir(ctx, destinationDir, roots); err != nil {
+		return err
+	}
+
+	for _, dir := range mappedDirs {
+		if _, err := c.os.Stat(dir); c.os.IsNotExist(err) {
+			continue
+		}
+		if err := c.cleanDir(ctx, dir, roots); err != nil {
 			c.logger.WarnContext(ctx, "Cannot clean dead symlinks in directory",
 				slog.String("path", dir), slog.Any("error", err))
 		}
-	}
-}
-
-// Checks each file, if it is a bad symlink - removes it.
-func (c *Cleaner) cleanFiles(ctx context.Context, dirPath string, files []os.FileInfo) error {
-	removedAny := false
-	for _, fileInfo := range files {
-		if fileInfo.Mode()&os.ModeSymlink != os.ModeSymlink {
-			continue
-		}
-
-		filepath := dirPath + "/" + fileInfo.Name()
-		_, err := c.os.Stat(filepath)
-		if err == nil {
-			// symlink is correct
-			continue
-		}
-
-		if !os.IsNotExist(err) {
-			return err
-		}
-
-		// file not exists => bad symlink, remove it
-
-		if err := c.os.Remove(filepath); err != nil {
-			return err
-		}
-
-		if !removedAny {
-			removedAny = true
-			c.logger.InfoContext(ctx, "Cleaning dead symlinks...")
-		}
-
-		c.logger.InfoContext(ctx, "removed broken symlink",
-			slog.String("status", "✓"),
-			slog.String("path", filepath))
 	}
 
 	return nil
 }
 
-// cleanMappedDir cleans a single directory. The roots are the paths by which
-// the dotfiles directory is known: as configured and with symlinks resolved.
-func (c *Cleaner) cleanMappedDir(ctx context.Context, dir string, roots []string) error {
+// cleanDir cleans a single directory. The roots are the paths by which the
+// dotfiles directory is known: as configured and with symlinks resolved. A link
+// that cannot be cleaned does not stop the others.
+func (c *Cleaner) cleanDir(ctx context.Context, dir string, roots []string) error {
 	// The system resolves relative targets against the real directory.
 	realDir, err := filepath.EvalSymlinks(dir)
-	if os.IsNotExist(err) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -141,22 +78,21 @@ func (c *Cleaner) cleanMappedDir(ctx context.Context, dir string, roots []string
 		return err
 	}
 
+	var errs []error
 	for _, entry := range entries {
 		if entry.Type()&os.ModeSymlink == 0 {
 			continue
 		}
-		link := filepath.Join(dir, entry.Name())
-		if err := c.cleanMappedLink(ctx, link, realDir, roots); err != nil {
-			c.logger.WarnContext(ctx, "Cannot clean symlink",
-				slog.String("path", link), slog.Any("error", err))
+		if err := c.cleanLink(ctx, filepath.Join(dir, entry.Name()), realDir, roots); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
-// cleanMappedLink removes link if it is dead and points inside one of roots.
-func (c *Cleaner) cleanMappedLink(ctx context.Context, link, realDir string, roots []string) error {
+// cleanLink removes link if it is dead and points inside one of roots.
+func (c *Cleaner) cleanLink(ctx context.Context, link, realDir string, roots []string) error {
 	target, err := c.os.Readlink(link)
 	if err != nil {
 		return err
