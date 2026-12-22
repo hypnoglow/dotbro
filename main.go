@@ -110,20 +110,26 @@ func (app *App) Run(args map[string]any) {
 }
 
 func (app *App) cleanAction(ctx context.Context) error {
+	return app.cleanDeadSymlinks(ctx)
+}
+
+// cleanDeadSymlinks cleans the destination directory and the directories
+// where the mapping of the current profile puts links.
+func (app *App) cleanDeadSymlinks(ctx context.Context) error {
 	cleaner := NewCleaner(osfs, app.logger)
 	if err := cleaner.CleanDeadSymlinks(ctx, app.profile.DestinationDir()); err != nil {
 		return fmt.Errorf("Error cleaning dead symlinks: %s", err)
 	}
+	cleaner.CleanMappedDirs(ctx, app.profile.MappedDirs(), app.profile.DotfilesDir())
 
 	return nil
 }
 
 func (app *App) installAction(ctx context.Context) error {
 	// Default action: install
-	cleaner := NewCleaner(osfs, app.logger)
-	err := cleaner.CleanDeadSymlinks(ctx, app.profile.DestinationDir())
+	err := app.cleanDeadSymlinks(ctx)
 	if err != nil {
-		return fmt.Errorf("Error cleaning dead symlinks: %s", err)
+		return err
 	}
 
 	srcDirAbs := app.profile.DotfilesDir()

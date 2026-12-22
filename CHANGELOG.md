@@ -9,6 +9,9 @@ Also, this CHANGELOG adheres to the idea of [Keep a CHANGELOG](http://keepachang
 - Absolute destination paths in `[mapping]`.
 - `sudo = true` for a mapping destination: dotbro runs the commands that change
   it through `sudo`, and only when the symlink is missing or wrong.
+- Automatic cleanup also removes dead symlinks from the parent directories of
+  mapped destinations, but only those that point into the profile's `dotfiles`
+  directory. Directories with a `sudo = true` destination are skipped.
 
 ### Changed
 - An empty mapping destination (`"src" = ""`) is now an error. Before, it

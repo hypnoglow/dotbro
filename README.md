@@ -58,7 +58,26 @@ Dotbro remembers path to this file and use it in further runs.
 
 ### Automatic Cleanup
 
-Dotbro cleans broken symlinks in your destination path (`$HOME` by default).
+Dotbro cleans broken symlinks on every install and on `dotbro clean`. It looks in
+two places and never walks subdirectories:
+
+- Your destination path (`$HOME` by default). Every broken symlink at its top
+  level is removed.
+- The parent directory of every destination in `[mapping]`. For example, the
+  mapping `"skills/foo" = ".claude/skills/foo"` makes dotbro clean
+  `~/.claude/skills`. Other tools may keep links there too, so a symlink is
+  removed only if it is broken **and** points into the `dotfiles` directory of
+  the profile.
+
+So when you delete a file from your dotfiles together with its mapping entry,
+its old link goes away as long as another mapping entry still uses the same
+directory.
+
+In mapped directories dotbro never runs `sudo` for the cleanup: a directory that
+has a destination with `sudo = true` is skipped. Directories that do not exist or
+that are inside `dotfiles` are skipped too. If a directory or link cannot be
+cleaned, or the `dotfiles` directory is not available, dotbro prints a warning
+and goes on.
 
 ### `add` command
 
@@ -167,9 +186,9 @@ full path mirrored, e.g. `$HOME/.dotfiles~/etc/hosts`; if it was moved with
 Checks run without `sudo`, so the parent directory of a `sudo` destination
 must be readable by you (as `/etc` is).
 
-Dead symlink cleanup (see [Automatic Cleanup](#automatic-cleanup)) only looks
-at the top level of `destination`, so it never touches directories of absolute
-destinations.
+Dead symlink cleanup also looks in the directories of absolute destinations, but
+skips a directory that has a `sudo` destination. See
+[Automatic Cleanup](#automatic-cleanup).
 
 Also, mapping is optional. If you do not specify any mapping, `dotbro` will symlink all files from your dotfiles directory to your destination directory respectively. If you do want this approach, but want some files to be excluded, see [Files](#files) section.
 

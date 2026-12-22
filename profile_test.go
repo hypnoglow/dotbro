@@ -191,3 +191,23 @@ func TestProfile_DestinationPath(t *testing.T) {
 	assert.Equal(t, "/home/user/.dotfiles~/.bashrc", p.BackupPath(".bashrc"))
 	assert.Equal(t, "/home/user/.dotfiles~/Library/App Support/x.json", p.BackupPath("/Library/App Support/x.json"))
 }
+
+func TestProfile_MappedDirs(t *testing.T) {
+	t.Parallel()
+
+	p := Profile{data: ProfileData{
+		Directories: Directories{Destination: "/home/user/"},
+		Mapping: map[string]Destinations{
+			"bashrc": {{Path: ".bashrc"}},
+			"a":      {{Path: ".claude/skills/a"}, {Path: ".agents/skills/a"}},
+			"b":      {{Path: ".claude/skills/b"}, {Path: "/home/user/.agents//skills/b"}},
+			"hosts":  {{Path: "/etc/hosts", Sudo: true}},
+			"shells": {{Path: "/etc/shells"}},
+			"x":      {{Path: "/opt/x/config"}},
+		},
+	}}
+
+	// /etc is left out because one of its destinations needs sudo.
+	assert.Equal(t, []string{"/home/user/.agents/skills", "/home/user/.claude/skills", "/opt/x"}, p.MappedDirs())
+	assert.Empty(t, Profile{data: ProfileData{Directories: Directories{Destination: "/home/user"}}}.MappedDirs())
+}

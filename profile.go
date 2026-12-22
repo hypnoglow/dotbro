@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/BurntSushi/toml"
 )
@@ -260,6 +261,29 @@ func (p Profile) DestinationPath(dst string) string {
 		return path.Clean(dst)
 	}
 	return path.Join(p.DestinationDir(), dst)
+}
+
+// MappedDirs returns the parent directories of all mapping destinations, each
+// one once, in sorted order. It leaves out [Profile.DestinationDir], and any
+// directory that has a sudo destination.
+func (p Profile) MappedDirs() []string {
+	sudoDirs := make(map[string]bool)
+	for _, dsts := range p.data.Mapping {
+		for _, dst := range dsts {
+			dir := path.Dir(p.DestinationPath(dst.Path))
+			sudoDirs[dir] = sudoDirs[dir] || dst.Sudo
+		}
+	}
+	delete(sudoDirs, path.Clean(p.DestinationDir()))
+
+	dirs := make([]string, 0, len(sudoDirs))
+	for dir, sudo := range sudoDirs {
+		if !sudo {
+			dirs = append(dirs, dir)
+		}
+	}
+	slices.Sort(dirs)
+	return dirs
 }
 
 // BackupPath returns where the original file at a mapping destination is
