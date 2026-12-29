@@ -21,6 +21,10 @@ Also, this CHANGELOG adheres to the idea of [Keep a CHANGELOG](http://keepachang
 - Automatic cleanup of `directories.destination` removes a dead symlink only if
   it points into the profile's `dotfiles` directory. Before, it removed every
   dead symlink there, including links of other tools.
+- The "Installing dotfiles" line is printed only for a profile that has symlinks
+  to set. `--verbose` still shows every profile.
+- The terminal output shortens the home directory to `~`. The log file keeps full
+  paths.
 
 ## 0.2.0 - 2016-09-23
 ### Added

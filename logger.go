@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lmittmann/tint"
 )
@@ -68,8 +69,21 @@ func newConsoleLogger(level slog.Level) *slog.Logger {
 		Level:     slog.LevelDebug,
 	})
 
-	// Console handler - tint with colors
-	consoleHandler := tint.NewHandler(os.Stderr, &tint.Options{
+	// Without a home directory paths are printed in full.
+	homeDir, _ := os.UserHomeDir()
+
+	// Multi-handler to write to both file and console
+	multi := &multiHandler{
+		handlers: []slog.Handler{fileHandler, newConsoleHandler(os.Stderr, level, homeDir)},
+	}
+
+	return slog.New(multi)
+}
+
+// newConsoleHandler returns a handler for the terminal: with colors, and with
+// homeDir shortened to "~" in paths.
+func newConsoleHandler(w io.Writer, level slog.Level, homeDir string) slog.Handler {
+	return tint.NewHandler(w, &tint.Options{
 		Level:      level,
 		TimeFormat: "15:04:05",
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
@@ -88,6 +102,9 @@ func newConsoleLogger(level slog.Level) *slog.Logger {
 					return tint.Attr(1, a) // Red
 				}
 			}
+			if a.Key != slog.MessageKey && a.Value.Kind() == slog.KindString {
+				a.Value = slog.StringValue(shortenHome(a.Value.String(), homeDir))
+			}
 			// Apply semantic colors to specific attributes
 			switch a.Key {
 			case "path", "src", "dst":
@@ -103,13 +120,18 @@ func newConsoleLogger(level slog.Level) *slog.Logger {
 			return a
 		},
 	})
+}
 
-	// Multi-handler to write to both file and console
-	multi := &multiHandler{
-		handlers: []slog.Handler{fileHandler, consoleHandler},
+// shortenHome replaces homeDir at the start of path with "~".
+func shortenHome(path, homeDir string) string {
+	if homeDir == "" {
+		return path
 	}
-
-	return slog.New(multi)
+	rest, ok := strings.CutPrefix(path, homeDir)
+	if !ok || (rest != "" && rest[0] != filepath.Separator) {
+		return path
+	}
+	return "~" + rest
 }
 
 func newDiscardLogger() *slog.Logger {

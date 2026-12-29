@@ -148,7 +148,7 @@ func (app *App) installAction(ctx context.Context) error {
 	// for sudo destinations.
 	linker := NewLinker(osfs, app.logger)
 
-	app.logger.InfoContext(ctx, "--> Installing dotfiles...", slog.String("profile", app.profile.Filepath()))
+	app.logger.DebugContext(ctx, "Checking dotfiles", slog.String("profile", app.profile.Filepath()))
 
 	// filter mapping:
 	// - non-existent files
@@ -177,9 +177,7 @@ func (app *App) installAction(ctx context.Context) error {
 		return nil
 	}
 
-	app.logger.InfoContext(ctx, "Installing dotfiles",
-		slog.String("src", srcDirAbs),
-		slog.String("dst", app.profile.DestinationDir()))
+	app.logger.InfoContext(ctx, "--> Installing dotfiles...", slog.String("profile", app.profile.Filepath()))
 	for src, dsts := range mapping {
 		for _, dst := range dsts {
 			app.installDotfile(ctx, src, dst, srcDirAbs)
